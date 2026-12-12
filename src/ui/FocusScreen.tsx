@@ -47,10 +47,10 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
           <h2>休息中</h2>
           <div className="timer">{fmtClock(api.breakRemainingMs)}</div>
           <p className="muted small">
-            站起来走走，别刷短视频。休息结束后注意力大约回到{" "}
+            建议离座活动并减少屏幕使用。休息结束后注意力约恢复至{" "}
             {recover(s.aNow, s.breakLength, modelFor(s.settings)).toFixed(2)} 左右。
           </p>
-          {current ? <p className="small">休息完继续做「{current.title}」，计时已暂停。</p> : null}
+          {current ? <p className="small">休息结束后继续「{current.title}」，计时已暂停。</p> : null}
           <div className="steps-actions">
             <button className="btn" onClick={() => void api.endBreak(true)}>
               提前结束休息
@@ -76,8 +76,8 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
           <Progress value={elapsedMin / Math.max(1, planned)} over={over} />
           <p className="small muted" style={{ marginTop: 8 }}>
             {over
-              ? "已经超出预计 " + Math.round(elapsedMin - planned) + " 分钟。做完这项会按实际速度重排后面的安排。"
-              : "还剩约 " + Math.max(0, Math.round(planned - elapsedMin)) + " 分钟；" + (s.paused ? "已暂停。" : "切换页面会自动暂停计时。")}
+              ? "已超出预计 " + Math.round(elapsedMin - planned) + " 分钟。完成本项后将按实际用时重算后续安排。"
+              : "剩余约 " + Math.max(0, Math.round(planned - elapsedMin)) + " 分钟；" + (s.paused ? "已暂停。" : "页面切换不影响计时。")}
           </p>
 
           <div className="gauge" style={{ marginTop: 14 }}>
@@ -92,7 +92,7 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
             </span>
           </div>
 
-          <div className="steps-actions">
+          <div className="steps-actions now-actions">
             <button
               className="btn btn-primary btn-lg"
               disabled={api.busy}
@@ -111,14 +111,14 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
             </button>
           </div>
           <p className="tiny muted" style={{ marginTop: 12, marginBottom: 0 }}>
-            进度已自动保存在本机，随时可以关掉页面，下次打开会接着计时。
+            进度已自动保存在本机，可随时关闭页面，重新打开后继续计时。
           </p>
         </section>
       ) : step.kind === "break" ? (
         <section className="card">
-          <h2>该休息了</h2>
+          <h2>需要休息</h2>
           <p className="small muted" style={{ marginTop: 0 }}>
-            注意力降到 {step.aStart.toFixed(2)}，再硬撑下去后面各项都会变慢。按计划休息 {step.minutes} 分钟，
+            注意力已降至 {step.aStart.toFixed(2)}，继续工作会拉长后续各项用时。按计划休息 {step.minutes} 分钟，
             注意力能回到 {step.aEnd.toFixed(2)}。
           </p>
           <div className="steps-actions">
@@ -175,7 +175,7 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
         {s.results.length > 0 ? (
           <p className="tiny muted" style={{ marginTop: 10 }}>
             已完成 {done} 项{s.results.some((r) => r.skipped) ? "，跳过 " + s.results.filter((r) => r.skipped).length + " 项" : ""}
-            ，全程预计 {plan ? fmtTime(plan.finishAt) : "—"} 结束。
+            ，按当前计划预计 {plan ? fmtTime(plan.finishAt) : "—"} 结束。
           </p>
         ) : null}
       </section>
@@ -183,17 +183,16 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
       {rating && current ? (
         <div className="overlay">
           <div className="dialog" role="dialog" aria-modal="true" aria-label="完成自评">
-            <h2>刚才专注吗？</h2>
+            <h2>本项专注程度</h2>
             <p className="small muted" style={{ marginTop: 0 }}>
-              这一项用了 {fmtShort(Math.max(0.5, elapsedMin))}，计划 {Math.round(planned)} 分钟。1 = 一直在走神，5 = 完全投入。
+              本项用时 {fmtShort(Math.max(0.5, elapsedMin))}，计划 {Math.round(planned)} 分钟。1 表示难以集中，5 表示完全投入。
             </p>
-            <div className="row" style={{ justifyContent: "space-between", marginTop: 16 }}>
+            <div className="rating-row">
               {[1, 2, 3, 4, 5].map((f) => (
                 <button
                   key={f}
                   className="btn btn-lg"
                   aria-label={"专注度 " + f + " 分"}
-                  style={{ flex: 1, marginRight: f < 5 ? 6 : 0 }}
                   onClick={() => {
                     setRating(false);
                     void api.completeTask(f);
@@ -211,7 +210,7 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
                   void api.completeTask();
                 }}
               >
-                不评价，直接完成
+                跳过自评
               </button>
             </div>
           </div>

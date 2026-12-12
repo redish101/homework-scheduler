@@ -11,10 +11,10 @@ export function HistoryDialog({ onClose }: { onClose: () => void }) {
       <div className="dialog" role="dialog" aria-modal="true" aria-label="历史记录" style={{ maxWidth: 660 }} onClick={(e) => e.stopPropagation()}>
         <h2>历史记录</h2>
         <p className="small muted" style={{ marginTop: 0 }}>
-          只存在这台设备的浏览器里，不会上传。
+          仅保存在本机浏览器，不会上传。
         </p>
         {items.length === 0 ? (
-          <p className="muted small">还没有完成过任何一次。</p>
+          <p className="muted small">暂无记录。</p>
         ) : (
           <div className="table-wrap">
             <table>

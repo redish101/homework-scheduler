@@ -38,7 +38,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
     <>
       <section className="card">
         <h2>
-          计划<span className="sub">按你填的估时，从现在开始</span>
+          计划<span className="sub">按填写估时，从现在开始</span>
         </h2>
 
         <div className={"cert" + (solve?.proven ? "" : " warn")}>
@@ -69,7 +69,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
           <Stat k="作业本身" v={fmtShort(plan.workMinutes)} />
           <Stat k="切换损耗" v={fmtShort(plan.interferenceMinutes)} />
           <Stat k="休息" v={fmtShort(plan.breakMinutes)} />
-          {naiveGain > 1 ? <Stat k="比你原来的顺序省" v={fmtShort(naiveGain)} good /> : null}
+          {naiveGain > 1 ? <Stat k="较原始顺序节省" v={fmtShort(naiveGain)} good /> : null}
         </div>
 
         <div className="bars" title="等效分钟构成">
@@ -86,7 +86,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
         {overrun > 0 ? (
           <p className="small" style={{ color: "var(--amber)", marginTop: 12 }}>
             按这个计划会在 {fmtTime(finish)} 结束，比你定的 {state.settings.endAt} 晚约 {fmtMinutes(overrun / 60000)}。
-            可以挑几项「可选」先不做，或者接受晚一点。
+            可先跳过标记为「可选」的任务，或接受更晚的结束时间。
           </p>
         ) : null}
 
@@ -139,20 +139,20 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
         </ul>
       </Section>
 
-      <Section title="注意力曲线" sub="灰色块是休息">
+      <Section title="注意力曲线" sub="灰色区间为休息">
         <AttentionChart steps={plan.steps} startAt={state.planAt} />
         <p className="small muted" style={{ marginTop: 8 }}>
           起点注意力 {plan.steps[0]?.aStart.toFixed(2)}（{attentionLabel(plan.steps[0]?.aStart ?? 0.7)}），
-          结束时 {plan.steps[plan.steps.length - 1]?.aEnd.toFixed(2)}。0.40 是底线，到那里就必须休息。
+          结束时 {plan.steps[plan.steps.length - 1]?.aEnd.toFixed(2)}。0.40 为下限，到达后必须休息。
         </p>
       </Section>
 
       <Section title="为什么是这个顺序">
         <ol className="small" style={{ margin: 0, paddingLeft: 20, color: "var(--fg-muted)" }}>
-          <li>相似的科目紧挨着做，大脑要重新“换挡”，这部分算进切换损耗。</li>
-          <li>两道难题连着做，第二道的实际用时会被拉长；难题之间插一件机械性的（抄写、默写）能回一点血。</li>
-          <li>注意力掉到底线之前插入 10–30 分钟的休息，比硬撑到做不动再休息更省总时间。</li>
-          <li>以上都折算成分钟，一起最小化 —— 所以有时“多休息一次”反而结束得更早。</li>
+          <li>同一类科目连续进行会加剧疲劳，因此相似科目相接计入切换损耗，文理交替可降低该损耗。</li>
+          <li>两道高难度任务相接会拉长第二项的用时；中间插入抄写、默写类任务可抵消部分损耗。</li>
+          <li>在注意力接近下限前安排 10–30 分钟休息，比拖到效率过低再休息更省总时长。</li>
+          <li>上述损耗统一折算为分钟并一起最小化，因此在某些情况下增加一次休息反而使结束时间更早。</li>
         </ol>
       </Section>
     </>

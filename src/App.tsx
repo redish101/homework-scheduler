@@ -12,12 +12,12 @@ export default function App() {
   const s = api.state;
 
   const lede = !s
-    ? "填清单 → 出计划 → 跟着做。每完成一项，后面的安排都会按你的真实速度重排。"
+    ? "录入清单，生成计划，按计划执行。每完成一项，剩余安排按实际用时重算。"
     : s.phase === "plan"
-      ? "计划已生成。所有时间都换算成等效分钟，比较的是你真正坐在桌前的时间。"
+      ? "计划已生成。所有时间折算为等效分钟，衡量的是实际投入的总时长。"
       : s.phase === "done"
-        ? "今晚收工。"
-        : "跟着做就行。切换页面会自动暂停计时，进度随时保存在本机。";
+        ? "本次计划已完成。"
+        : "按计划执行。进度自动保存在本机，切换页面不影响计时。";
 
   const showFocus = !!s && (s.phase === "focus" || (s.phase === "done" && !!s.review));
 
@@ -39,7 +39,7 @@ export default function App() {
               <button
                 className="btn btn-ghost"
                 onClick={() => {
-                  if (window.confirm("放弃这一单？当前进度会丢失（作业清单会保留）。")) api.discard();
+                  if (window.confirm("放弃当前计划？进度将丢失（作业清单会保留）。")) api.discard();
                 }}
               >
                 放弃
@@ -53,7 +53,7 @@ export default function App() {
         <div className="notice">
           <span>{api.awayNotice}</span>
           <button className="btn btn-sm" onClick={api.clearNotice}>
-            知道了
+            关闭
           </button>
         </div>
       ) : null}
@@ -65,7 +65,7 @@ export default function App() {
           state={s}
           onStart={api.beginFocus}
           onEdit={() => {
-            if (window.confirm("返回清单？当前计划会重新计算。")) api.discard();
+            if (window.confirm("返回清单？当前计划将重新计算。")) api.discard();
           }}
         />
       ) : null}
@@ -83,7 +83,7 @@ export default function App() {
       <footer className="foot">
         <span>homework-scheduler</span>
         <span>·</span>
-        <span>所有数据只存在这台设备的 localStorage 中</span>
+        <span>数据仅保存在本机浏览器（localStorage）</span>
         <span className="spacer" />
         <span>模型与最优性说明见 README</span>
       </footer>

@@ -619,6 +619,13 @@ tfoot td {
   font-weight: 600;
   margin: 0 0 4px;
 }
+.rating-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .dialog .actions {
   display: flex;
   gap: 8px;
@@ -722,4 +729,165 @@ details[open] summary {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
+}
+
+/* ---------- narrow screens ---------- */
+@media (max-width: 780px) {
+  .wrap {
+    padding: 0 16px 72px;
+  }
+  .card {
+    padding: 16px 16px 18px;
+  }
+  .page-header h1 {
+    font-size: 1.55rem;
+  }
+  .page-header .actions {
+    gap: 6px;
+  }
+  .timer {
+    font-size: 3rem;
+  }
+  .timer small {
+    display: block;
+    margin: 2px 0 0;
+  }
+  .focus-grid {
+    gap: 12px;
+  }
+
+  /* 作业清单：表格在窄屏改为逐项卡片 */
+  .table-wrap.task-list {
+    overflow: visible;
+  }
+  .task-table {
+    display: block;
+    font-size: 0.95rem;
+  }
+  .task-table thead {
+    display: none;
+  }
+  .task-table tbody {
+    display: block;
+  }
+  .task-table tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px 14px;
+    margin-bottom: 10px;
+    background: var(--bg);
+  }
+  .task-table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+  .task-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .task-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--fg-muted);
+    margin-bottom: 4px;
+  }
+  .task-table td.cell-subject {
+    padding-right: 34px;
+  }
+  .task-table td.cell-title {
+    grid-column: 1 / -1;
+  }
+  .task-table td.cell-del {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: auto;
+  }
+  .task-table td.cell-del::before {
+    content: none;
+  }
+  .task-table input,
+  .task-table select {
+    font-size: 16px;
+    padding: 7px 8px;
+  }
+  .task-table tfoot tr {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding-top: 10px;
+  }
+  .task-table tfoot td {
+    display: block;
+    border: 0;
+    padding: 0;
+    width: auto;
+  }
+  .task-table tfoot td:nth-child(3) {
+    display: none;
+  }
+
+  .table-wrap table:not(.task-table) {
+    min-width: 440px;
+  }
+
+  .steps-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  /* 专注页按钮：主操作独占一行，其余三等分 */
+  .now-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .now-actions .btn {
+    width: 100%;
+  }
+  .now-actions .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .foot > span:nth-child(2),
+  .foot > span.spacer {
+    display: none;
+  }
+
+  /* 时间线：窄屏改为两行（时间+用时 / 内容） */
+  .timeline li {
+    grid-template-columns: 12px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "dot when meta"
+      "dot what what";
+    column-gap: 8px;
+    row-gap: 3px;
+    padding: 9px 0;
+  }
+  .timeline .dot {
+    grid-area: dot;
+  }
+  .timeline .when {
+    grid-area: when;
+    text-align: left;
+  }
+  .timeline .what {
+    grid-area: what;
+  }
+  .timeline .meta {
+    grid-area: meta;
+    white-space: normal;
+  }
 }

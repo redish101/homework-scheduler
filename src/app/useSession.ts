@@ -8,8 +8,10 @@ import { clearSession, loadHistory, loadSession, saveHistory, saveSession } from
 import { solveAsync } from "../core/solveClient";
 import type { Settings, Task } from "../core/types";
 
-const AWAY_MS = 2 * 60 * 1000;
+/** 页面关闭期间最多补算多久（超过这个缺口视为人不在桌前）。 */
+const GAP_CREDIT_MS = 15 * 60 * 1000;
 let segStart = Date.now();
+let bootNotice: string | null = null;
 
 function isCounting(s: SessionState | null): boolean {
   return !!s && s.phase === "focus" && !!s.currentTaskId && !s.paused && !s.breakUntil;
@@ -51,7 +53,17 @@ export function useSession(): SessionApi {
   const [state, setStateRaw] = useState<SessionState | null>(() => {
     const loaded = loadSession();
     if (!loaded) return null;
-    segStart = Date.now();
+    const t = Date.now();
+    const gap = t - (loaded.lastSeen || t);
+    segStart = t;
+    // 计时按墙钟走：切走页面、锁屏、关掉再打开都接着算。只有超过 15 分钟的缺口视为人不在桌前，不再补算。
+    if (gap > 0 && isCounting(loaded) && gap <= GAP_CREDIT_MS) {
+      return { ...loaded, accumulated: loaded.accumulated + gap };
+    }
+    if (gap > GAP_CREDIT_MS && isCounting(loaded)) {
+      bootNotice =
+        "页面关闭期间约有 " + Math.round(gap / 60000) + " 分钟（超过 15 分钟）未计入当前任务，进度从保存处继续。";
+    }
     return loaded;
   });
   const stateRef = useRef<SessionState | null>(state);
@@ -87,15 +99,14 @@ export function useSession(): SessionApi {
     const onVis = () => {
       const s = stateRef.current;
       if (!s) return;
-      if (document.visibilityState === "hidden") {
-        const folded = foldElapsed(s);
+      // 只把已流逝的计时段落盘；不重置 segStart，页面隐藏期间的时间照常计入。
+      const folded = foldElapsed(s);
+      if (folded !== s) {
         stateRef.current = folded;
         setStateRaw(folded);
-        saveSession({ ...folded, updatedAt: Date.now(), lastSeen: Date.now() });
-      } else {
-        segStart = Date.now();
-        setNow(Date.now());
       }
+      saveSession({ ...folded, updatedAt: Date.now(), lastSeen: Date.now() });
+      setNow(Date.now());
     };
     document.addEventListener("visibilitychange", onVis);
     const onUnload = () => {
@@ -111,18 +122,9 @@ export function useSession(): SessionApi {
   }, []);
 
   useEffect(() => {
-    const s = stateRef.current;
-    if (!s) return;
-    const away = Date.now() - (s.lastSeen || Date.now());
-    if (away > AWAY_MS) {
-      const mins = Math.round(away / 60000);
-      setAwayNotice(
-        "你离开了约 " +
-          mins +
-          " 分钟，这段时间没有计入任务用时" +
-          (s.currentTaskId ? "，计时从当前进度继续。" : "。"),
-      );
-    }
+    if (!bootNotice) return;
+    setAwayNotice(bootNotice);
+    bootNotice = null;
   }, []);
 
   const elapsedMs = useMemo(() => {
