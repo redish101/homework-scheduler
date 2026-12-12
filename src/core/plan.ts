@@ -1,4 +1,4 @@
-import { attentionSensitivity, mustBreak, productivity, recover } from "./model";
+import { attentionSensitivity, mustBreak, productivity, recover, startBarrier } from "./model";
 import { subjectSimilarity } from "./subjects";
 import type { ModelParams, Plan, PlanStep, SolveParams, Task } from "./types";
 
@@ -11,6 +11,8 @@ export interface Ctx {
   load: number[];
   /** How strongly each task's speed depends on attention (difficulty). */
   kd: number[];
+  /** Minimum attention each task may be started at (0 = unrestricted). */
+  barrier: number[];
   /** Flat n*n interference matrix. */
   sw: Float64Array;
   m: ModelParams;
@@ -27,6 +29,7 @@ export function makeCtx(tasks: Task[], params: SolveParams): Ctx {
     return Math.min(1, Math.max(0.08, v));
   });
   const kd = tasks.map((t) => attentionSensitivity(t.difficulty));
+  const barrier = tasks.map((t) => startBarrier(params.model, t));
   const sw = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
@@ -37,7 +40,7 @@ export function makeCtx(tasks: Task[], params: SolveParams): Ctx {
       sw[i * n + j] = Math.max(0, params.model.interference * sim + params.model.whiplash * whip - bonus);
     }
   }
-  return { tasks, n, pace: params.pace, tEff, load, kd, sw, m: params.model, a0: params.a0 };
+  return { tasks, n, pace: params.pace, tEff, load, kd, barrier, sw, m: params.model, a0: params.a0 };
 }
 
 /**
@@ -57,7 +60,7 @@ export function workAt(ctx: Ctx, j: number, a: number): { wall: number; aEnd: nu
 
 /** True when the task may start now: hard tasks wait for a fresh mind. */
 export function meetsHardBarrier(ctx: Ctx, j: number, a: number): boolean {
-  return ctx.m.hardMinAttention <= 0 || ctx.tasks[j].difficulty < ctx.m.hardDifficulty || a >= ctx.m.hardMinAttention - 1e-9;
+  return a >= ctx.barrier[j] - 1e-9;
 }
 
 export function switchAt(ctx: Ctx, prev: number, next: number): number {
@@ -135,7 +138,7 @@ export function planForOrder(
     if (next.length === 0) {
       // The barrier cannot be met for this position (e.g. a very short remainder);
       // fall back to the latency-optimal choice rather than leaving no plan.
-      const relaxed: Ctx = { ...ctx, m: { ...ctx.m, hardMinAttention: 0 } };
+      const relaxed: Ctx = { ...ctx, barrier: ctx.barrier.map(() => 0) };
       return planForOrder(relaxed, order, startAt, opts);
     }
     frontier = next;

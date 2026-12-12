@@ -89,7 +89,9 @@ export function useSession(): SessionApi {
       const s = stateRef.current;
       if (!s) return;
       const folded = foldElapsed(s);
-      if (folded !== s) stateRef.current = folded;
+      // Push the folded time into React state as well: segStart moved forward, so
+      // leaving the old accumulated value in state would make the timer jump back.
+      if (folded !== s) setStateRaw(folded);
       saveSession({ ...folded, updatedAt: Date.now(), lastSeen: Date.now() });
     }, 4000);
     return () => window.clearInterval(id);
@@ -190,6 +192,28 @@ export function useSession(): SessionApi {
     },
     [],
   );
+
+  /**
+   * Keeps the planned task order but forbids a leading break, so the user actually
+   * starts the next item instead of being told to rest again.
+   */
+  const continueWithoutBreak = useCallback((base: SessionState, at: number): SessionState | null => {
+    const tasks = remainingTasks(base);
+    const order = base.planIds.map((id) => tasks.findIndex((t) => t.id === id)).filter((i) => i >= 0);
+    if (!base.plan || tasks.length === 0 || order.length !== tasks.length) return null;
+    const ctx = makeCtx(tasks, solveParams(base, tasks));
+    const plan = planForOrder(ctx, order, at, { noBreakAtStart: true });
+    const ids = plan.order.map((i) => tasks[i].id);
+    return {
+      ...base,
+      plan,
+      planIds: ids,
+      planAt: at,
+      solve: base.solve ? { ...base.solve, order: plan.order, cost: plan.cost, proven: false, gap: null } : null,
+      currentTaskId: ids[0] ?? null,
+      accumulated: 0,
+    };
+  }, []);
 
   const begin = useCallback(
     async (tasks: Task[], settings: Settings) => {
@@ -334,10 +358,18 @@ export function useSession(): SessionApi {
         setState(next);
         return;
       }
+      // The break just taken must count: continue with the next task in the planned
+      // order instead of letting the solver propose yet another break (which read as
+      // "the button did nothing").
+      const continued = continueWithoutBreak(next, at);
+      if (continued) {
+        setState(continued);
+        return;
+      }
       const replanned = await doReplan(next, at, { autoStart: true, aNow });
       setState(replanned);
     },
-    [doReplan, setState],
+    [continueWithoutBreak, doReplan, setState],
   );
 
   const skipBreak = useCallback(() => {
@@ -353,32 +385,14 @@ export function useSession(): SessionApi {
     // Between two tasks the plan wants a break. Honouring "skip" means keeping the
     // planned order but forbidding a leading break -- simply replanning would just
     // propose the same break again and trap the user in a loop.
-    const tasks = remainingTasks(s);
-    const order = s.planIds
-      .map((id) => tasks.findIndex((t) => t.id === id))
-      .filter((i) => i >= 0);
-    if (!s.plan || tasks.length === 0 || order.length !== tasks.length) {
-      void doReplan(next, at, { autoStart: true }).then(setState);
+    segStart = at;
+    const continued = continueWithoutBreak(next, at);
+    if (continued) {
+      setState({ ...continued, history: [...next.history, { at, kind: "replan", note: "跳过休息，直接开始下一项" }] });
       return;
     }
-    const ctx = makeCtx(tasks, solveParams(s, tasks));
-    const plan = planForOrder(ctx, order, at, { noBreakAtStart: true });
-    const ids = plan.order.map((i) => tasks[i].id);
-    const first = plan.steps[0];
-    segStart = at;
-    setState({
-      ...next,
-      plan,
-      planIds: ids,
-      planAt: at,
-      solve: s.solve
-        ? { ...s.solve, order: plan.order, cost: plan.cost, proven: false, gap: null }
-        : null,
-      currentTaskId: first && first.kind === "work" ? (ids[0] ?? null) : null,
-      accumulated: 0,
-      history: [...next.history, { at, kind: "replan", note: "跳过休息，直接开始下一项" }],
-    });
-  }, [doReplan, setState]);
+    void doReplan(next, at, { autoStart: true }).then(setState);
+  }, [continueWithoutBreak, doReplan, setState]);
 
   // auto-finish the break when the countdown hits zero
   useEffect(() => {
@@ -403,7 +417,21 @@ export function useSession(): SessionApi {
     const s = stateRef.current;
     if (!s) return;
     const next: SessionState = { ...s, review: null };
-    if (next.plan && next.plan.steps[0]?.kind === "work" && next.phase === "focus") {
+    const first = next.plan?.steps[0];
+    if (next.phase === "focus" && first) {
+      if (first.kind === "break") {
+        // The plan asks for rest right after the finished item: start the countdown
+        // instead of waiting for another click.
+        const at = Date.now();
+        setState({
+          ...next,
+          paused: false,
+          breakUntil: at + first.minutes * 60000,
+          breakLength: first.minutes,
+          history: [...next.history, { at, kind: "break", minutes: first.minutes }],
+        });
+        return;
+      }
       segStart = Date.now();
       next.currentTaskId = next.planIds[0] ?? null;
       next.accumulated = 0;

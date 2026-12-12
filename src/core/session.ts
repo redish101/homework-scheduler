@@ -86,6 +86,7 @@ export function solveParams(s: SessionState, tasks: Task[]): SolveParams {
     pace: tasks.map((t) => s.calibration.pace[t.subject] ?? 1),
     model: modelFor(s.settings),
     budgets: BUDGETS,
+    priorityFirst: s.settings.priorityFirst !== false,
   };
 }
 
@@ -127,6 +128,7 @@ export function defaultSettings(): Settings {
     weights: { interference: 6, whiplash: 4, mechanicalBonus: 3 },
     focusFeedback: true,
     protectHard: true,
+    priorityFirst: true,
   };
 }
 

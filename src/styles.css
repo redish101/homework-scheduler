@@ -500,7 +500,8 @@ tfoot td {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
-  line-height: 1.1;
+  line-height: 1.15;
+  margin: 14px 0 18px;
 }
 .timer.over {
   color: var(--red);
@@ -509,14 +510,15 @@ tfoot td {
   font-size: 1rem;
   color: var(--fg-muted);
   font-weight: 400;
-  margin-left: 6px;
+  margin-left: 12px;
+  vertical-align: baseline;
 }
 
 .now-subject {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  margin: 4px 0 8px;
 }
 .now-title {
   font-size: 1.2rem;

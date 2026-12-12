@@ -24,6 +24,19 @@ export function productivity(a: number, k = 0.3): number {
   return 1 - clamp(k, 0, 1) * (1 - clamp(a, 0, 1));
 }
 
+/**
+ * Attention a task must be started at. Hard tasks (difficulty >= 4) wait for a
+ * fresh mind; "must do" tasks (priority 1) get a stricter bar so the important
+ * work is not postponed into the tired tail of the evening.
+ */
+export function startBarrier(m: ModelParams, task: Task): number {
+  if (m.hardMinAttention <= 0) return 0;
+  const hard = task.difficulty >= m.hardDifficulty;
+  let bar = hard ? m.hardMinAttention : 0;
+  if (task.priority === 1) bar = Math.max(bar, hard ? m.hardMinAttention + 0.1 : 0.5);
+  return Math.min(0.95, bar);
+}
+
 /** Cognitive load in [0.08, 1]; a 5/5 writing task is a full battery per 60 min. */
 export function loadOf(task: Task): number {
   const l = 0.2 + 0.7 * ((task.difficulty - 1) / 4) + KIND_LOAD[task.kind];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { modelFor } from "../src/core/model";
 import { makeCtx, planForOrder } from "../src/core/plan";
-import { solve } from "../src/core/solver";
+import { priorityFeasible, solve } from "../src/core/solver";
 import type { Settings, SolveParams, Task } from "../src/core/types";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
@@ -221,3 +221,52 @@ describe("难题优先", () => {
   });
 });
 
+
+describe("必做优先约束", () => {
+  const plan: Task[] = [
+    { id: "q1", subject: "数学", title: "导数", minutes: 40, difficulty: 5, kind: "thinking", priority: 1 },
+    { id: "q2", subject: "英语", title: "阅读", minutes: 25, difficulty: 2, kind: "memory", priority: 1 },
+    { id: "q3", subject: "语文", title: "作文", minutes: 45, difficulty: 4, kind: "writing", priority: 2 },
+    { id: "q4", subject: "物理", title: "练习", minutes: 30, difficulty: 4, kind: "thinking", priority: 3 },
+    { id: "q5", subject: "历史", title: "背诵", minutes: 20, difficulty: 1, kind: "mechanical", priority: 2 },
+  ];
+
+  it("把每项必做排在最前，且等于约束下的暴力最优", () => {
+    const p: SolveParams = { ...params(plan), priorityFirst: true, a0: 0.86 };
+    const out = solve(plan, p, 0);
+    expect(out.result.proven).toBe(true);
+
+    const order = out.plan.order;
+    const firstOther = order.findIndex((i) => plan[i].priority !== 1);
+    order.forEach((i, pos) => {
+      if (plan[i].priority === 1) expect(pos).toBeLessThan(firstOther === -1 ? Infinity : firstOther);
+    });
+
+    const ctx = makeCtx(plan, p);
+    let best = Infinity;
+    for (const perm of permutations(5)) {
+      if (!priorityFeasible(ctx, perm)) continue;
+      best = Math.min(best, planForOrder(ctx, perm, 0).cost);
+    }
+    expect(out.result.cost).toBeCloseTo(best, 6);
+
+    const free = solve(plan, { ...p, priorityFirst: false }, 0);
+    expect(out.result.cost).toBeGreaterThanOrEqual(free.result.cost - 1e-9);
+  });
+
+  it("启发式分支同样遵守必做优先", () => {
+    const many: Task[] = [];
+    for (let i = 0; i < 18; i++) {
+      const f = fixture[i % fixture.length];
+      many.push({ ...f, id: "r" + i, minutes: f.minutes + (i % 3) * 5 } as Task);
+    }
+    const p: SolveParams = { ...params(many), priorityFirst: true };
+    p.budgets = { maxLabels: 400000, maxMs: 1200, exactMaxN: 12 };
+    const out = solve(many, p, 0);
+    const order = out.plan.order;
+    const firstOther = order.findIndex((i) => many[i].priority !== 1);
+    order.forEach((i, pos) => {
+      if (many[i].priority === 1) expect(pos).toBeLessThan(firstOther === -1 ? Infinity : firstOther);
+    });
+  });
+});

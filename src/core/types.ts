@@ -46,6 +46,8 @@ export interface Settings {
   focusFeedback: boolean;
   /** Start tasks of difficulty >= 4 only while attention is high enough. Default on. */
   protectHard?: boolean;
+  /** Schedule every "must do" task before any other task. Default on. */
+  priorityFirst?: boolean;
 }
 
 export interface ModelParams {
@@ -114,6 +116,8 @@ export interface SolveParams {
   pace: number[];
   model: ModelParams;
   budgets: SolveBudgets;
+  /** Ordering constraint: all priority-1 tasks come first (default off here; the app turns it on). */
+  priorityFirst?: boolean;
 }
 
 export interface SolveResult {

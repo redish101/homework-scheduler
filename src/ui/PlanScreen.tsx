@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { fmtMinutes, fmtShort, fmtTime, pct } from "../core/format";
 import { makeCtx, planForOrder } from "../core/plan";
+import { priorityNormalize } from "../core/solver";
 import { remainingTasks, solveParams } from "../core/session";
 import type { SessionState } from "../core/session";
-import { attentionLabel } from "../core/model";
+import { attentionLabel, modelFor, startBarrier } from "../core/model";
 import { KIND_LABEL } from "../core/subjects";
 import { AttentionChart } from "./AttentionChart";
 import { DifficultyDots, Section, Stat, SubjectBadge } from "./common";
@@ -15,7 +16,10 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
   const naive = useMemo(() => {
     if (!plan || tasks.length === 0) return null;
     const ctx = makeCtx(tasks, solveParams(state, tasks));
-    const order = tasks.map((_, i) => i);
+    const mine = tasks.map((_, i) => i);
+    // 有「必做优先」约束时，和原始顺序比也要按同一规则校正，
+    // 否则基线违反约束、节省量恒为负，这一栏就永远显示不出来。
+    const order = state.settings.priorityFirst === false ? mine : priorityNormalize(ctx, mine);
     return planForOrder(ctx, order, state.planAt).cost;
   }, [plan, state, tasks]);
 
@@ -35,8 +39,10 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
   const overrun = endTarget > 0 && finish > endTarget ? finish - endTarget : 0;
   const hardProtected = useMemo(() => {
     if (state.settings.protectHard === false) return false;
-    return plan.steps.every((s) => s.kind !== "work" || tasks[s.task].difficulty < 4 || s.aStart >= 0.6 - 1e-9);
-  }, [plan, tasks, state.settings.protectHard]);
+    const m = modelFor(state.settings);
+    return plan.steps.every((s) => s.kind !== "work" || s.aStart >= startBarrier(m, tasks[s.task]) - 1e-9);
+  }, [plan, tasks, state.settings]);
+  const priorityFirst = state.settings.priorityFirst !== false;
 
   return (
     <>
@@ -55,9 +61,14 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
                   在模型假设下，不存在比这更早做完的顺序或更省的休息安排（A* 已穷尽搜索，{solve.expansions.toLocaleString()} 个状态，
                   {latency < 1000 ? Math.round(latency) + " 毫秒" : (latency / 1000).toFixed(1) + " 秒"}）。模型假设见页尾。
                 </p>
-                {hardProtected ? (
+                {priorityFirst || hardProtected ? (
                   <p className="small muted" style={{ marginTop: 6 }}>
-                    其中已包含「难题优先」约束：难度 4–5 的作业都安排在注意力 ≥ 0.6 时开始。可在录入页关闭该约束，改按纯用时最短排列。
+                    {priorityFirst ? "已包含「必做优先」约束：所有必做任务排在其他任务之前。" : ""}
+                    {priorityFirst && hardProtected ? " " : ""}
+                    {hardProtected
+                      ? "已包含「难题优先」约束：难度 4–5 的作业都在注意力 ≥ 0.6（必做的 ≥ 0.7）时开始。"
+                      : ""}
+                    可在录入页关闭这些约束，改按纯用时最短排列。
                   </p>
                 ) : null}
               </>
@@ -163,6 +174,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
           <li>在注意力接近下限前安排 10–30 分钟休息，比拖到效率过低再休息更省总时长。</li>
           <li>上述损耗统一折算为分钟并一起最小化，因此在某些情况下增加一次休息反而使结束时间更早。</li>
           <li>难度越高的作业对注意力越敏感：疲劳时既变慢，也更容易出错返工，因此数学、物理这类作业被优先安排在清醒时段。</li>
+          {priorityFirst ? <li>必做任务整体排在其他任务之前，因此不会被推到深夜的低注意力时段。</li> : null}
         </ol>
       </Section>
     </>

@@ -103,6 +103,8 @@ function exactOrder(ctx: Ctx, params: SolveParams, incumbent: number[], deadline
   const n = ctx.n;
   const full = (1 << n) - 1;
   const total = ctx.tEff.reduce((s, x) => s + x, 0);
+  const p1Mask = tasksMask(ctx, 1);
+  const p1Due = params.priorityFirst === true && p1Mask !== 0;
   const sumIn = new Float64Array(full + 1);
   for (let mask = 1; mask <= full; mask++) {
     const low = mask & -mask;
@@ -182,6 +184,7 @@ function exactOrder(ctx: Ctx, params: SolveParams, incumbent: number[], deadline
       for (let j = 0; j < n; j++) {
         const bit = 1 << j;
         if (mask & bit) continue;
+        if (p1Due && (mask & p1Mask) !== p1Mask && ctx.tasks[j].priority !== 1) continue;
         if (!meetsHardBarrier(ctx, j, a)) continue;
         const { wall, aEnd } = workAt(ctx, j, a);
         const sw = last < 0 ? 0 : ctx.sw[last * n + j];
@@ -213,13 +216,41 @@ function exactOrder(ctx: Ctx, params: SolveParams, incumbent: number[], deadline
   return { order: bestOrder, proven: exhausted || lowerBound >= bestCost - EPS, lowerBound, expansions, best: bestCost };
 }
 
+/** Bit mask of the tasks with the given priority. */
+function tasksMask(ctx: Ctx, priority: number): number {
+  let mask = 0;
+  for (let i = 0; i < ctx.n; i++) if (ctx.tasks[i].priority === priority) mask |= 1 << i;
+  return mask;
+}
+
+/** True when every priority-1 task sits before every other task. */
+export function priorityFeasible(ctx: Ctx, order: number[]): boolean {
+  let seenOther = false;
+  for (const i of order) {
+    if (ctx.tasks[i].priority === 1) {
+      if (seenOther) return false;
+    } else {
+      seenOther = true;
+    }
+  }
+  return true;
+}
+
+/** Stable partition: priority-1 tasks first, relative order preserved. */
+export function priorityNormalize(ctx: Ctx, order: number[]): number[] {
+  const first = order.filter((i) => ctx.tasks[i].priority === 1);
+  const rest = order.filter((i) => ctx.tasks[i].priority !== 1);
+  return [...first, ...rest];
+}
+
 /** Greedy order: take the cheapest task available right now, resting when forced. */
-function greedyOrder(ctx: Ctx, seed: number[]): number[] {
+function greedyOrder(ctx: Ctx, seed: number[], priorityFirst: boolean): number[] {
   const left = seed.slice();
   const order: number[] = [];
   let a = ctx.a0;
   let last = -1;
   let remaining = left.reduce((s, i) => s + ctx.tEff[i], 0);
+  let p1Left = left.filter((i) => ctx.tasks[i].priority === 1).length;
   while (left.length) {
     if (mustBreak(a, remaining, ctx.m)) {
       a = recover(a, 15, ctx.m);
@@ -228,6 +259,7 @@ function greedyOrder(ctx: Ctx, seed: number[]): number[] {
     let pickCost = Infinity;
     for (let k = 0; k < left.length; k++) {
       const j = left[k];
+      if (priorityFirst && p1Left > 0 && ctx.tasks[j].priority !== 1) continue;
       if (!meetsHardBarrier(ctx, j, a)) continue;
       const cost = workAt(ctx, j, a).wall + (last < 0 ? 0 : ctx.sw[last * ctx.n + j]);
       if (cost < pickCost) {
@@ -241,6 +273,7 @@ function greedyOrder(ctx: Ctx, seed: number[]): number[] {
       continue;
     }
     const j = left.splice(pick, 1)[0];
+    if (ctx.tasks[j].priority === 1) p1Left--;
     const aEnd = workAt(ctx, j, a).aEnd;
     a = aEnd;
     last = j;
@@ -250,11 +283,18 @@ function greedyOrder(ctx: Ctx, seed: number[]): number[] {
   return order;
 }
 
-function improve(ctx: Ctx, order: number[], deadline: number, maxEvals = 4000): { order: number[]; evals: number } {
+function improve(
+  ctx: Ctx,
+  order: number[],
+  deadline: number,
+  maxEvals = 4000,
+  priorityFirst = false,
+): { order: number[]; evals: number } {
   const n = order.length;
   let best = order.slice();
   let bestCost = planForOrder(ctx, best, 0).cost;
   let evals = 1;
+  const allowed = (cand: number[]) => !priorityFirst || priorityFeasible(ctx, cand);
   const stop = () => evals >= maxEvals || Date.now() > deadline;
   let touched = true;
   while (touched && !stop()) {
@@ -265,6 +305,7 @@ function improve(ctx: Ctx, order: number[], deadline: number, maxEvals = 4000): 
         const cand = best.slice();
         const [x] = cand.splice(i, 1);
         cand.splice(j, 0, x);
+        if (!allowed(cand)) continue;
         const c = planForOrder(ctx, cand, 0).cost;
         evals++;
         if (c < bestCost - 1e-6) {
@@ -283,6 +324,7 @@ function improve(ctx: Ctx, order: number[], deadline: number, maxEvals = 4000): 
         const t = cand[i];
         cand[i] = cand[j];
         cand[j] = t;
+        if (!allowed(cand)) continue;
         const c = planForOrder(ctx, cand, 0).cost;
         evals++;
         if (c < bestCost - 1e-6) {
@@ -297,13 +339,19 @@ function improve(ctx: Ctx, order: number[], deadline: number, maxEvals = 4000): 
   return { order: best, evals };
 }
 
-function heuristicOrder(ctx: Ctx, deadline: number, maxEvals = 4000): { order: number[]; evals: number } {
+function heuristicOrder(
+  ctx: Ctx,
+  deadline: number,
+  maxEvals = 4000,
+  priorityFirst = false,
+): { order: number[]; evals: number } {
   const n = ctx.n;
   const ids = [...Array(n).keys()];
+  const norm = (o: number[]) => (priorityFirst ? priorityNormalize(ctx, o) : o);
   const starts: number[][] = [
-    greedyOrder(ctx, ids),
-    ids.slice().sort((a, b) => ctx.load[b] - ctx.load[a]),
-    ids.slice(),
+    norm(greedyOrder(ctx, ids, priorityFirst)),
+    norm(ids.slice().sort((a, b) => ctx.load[b] - ctx.load[a])),
+    norm(ids.slice()),
   ];
   let best = starts[0];
   let bestCost = Infinity;
@@ -316,7 +364,7 @@ function heuristicOrder(ctx: Ctx, deadline: number, maxEvals = 4000): { order: n
       best = s;
     }
   }
-  const r = improve(ctx, best, deadline, maxEvals);
+  const r = improve(ctx, best, deadline, maxEvals, priorityFirst);
   return { order: r.order, evals: evals + r.evals };
 }
 
@@ -344,7 +392,7 @@ export function solve(tasks: Task[], params: SolveParams, startAt = Date.now()):
   const exact = n <= params.budgets.exactMaxN;
   if (exact) {
     // A tight incumbent from the local search makes the A* bound bite early.
-    const seed = heuristicOrder(ctx, t0 + Math.min(200, Math.max(40, budgetMs / 8)));
+    const seed = heuristicOrder(ctx, t0 + Math.min(200, Math.max(40, budgetMs / 8)), 4000, params.priorityFirst === true);
     const r = exactOrder(ctx, params, seed.order, t0 + budgetMs);
     const plan = planForOrder(ctx, r.order, startAt);
     const gap = r.proven ? null : Math.max(0, (plan.cost - r.lowerBound) / Math.max(1, r.lowerBound));
@@ -363,7 +411,7 @@ export function solve(tasks: Task[], params: SolveParams, startAt = Date.now()):
     };
   }
 
-  const h = heuristicOrder(ctx, t0 + budgetMs, n <= 20 ? 20_000 : 4_000);
+  const h = heuristicOrder(ctx, t0 + budgetMs, n <= 20 ? 20_000 : 4_000, params.priorityFirst === true);
   const plan = planForOrder(ctx, h.order, startAt);
   const lb = ctx.tEff.reduce((s, x) => s + x, 0);
   return {

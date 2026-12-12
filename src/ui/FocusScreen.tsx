@@ -52,8 +52,11 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
           </p>
           {current ? <p className="small">休息结束后继续「{current.title}」，计时已暂停。</p> : null}
           <div className="steps-actions">
-            <button className="btn" onClick={() => void api.endBreak(true)}>
+            <button className="btn btn-primary" onClick={() => void api.endBreak(true)}>
               提前结束休息
+            </button>
+            <button className="btn btn-ghost" onClick={api.skipBreak}>
+              跳过休息
             </button>
           </div>
         </section>
@@ -158,18 +161,37 @@ export function FocusScreen({ api, onSummary }: { api: SessionApi; onSummary: ()
           剩下的<span className="sub">按新计划排序</span>
         </h2>
         <ul className="tasklist">
-          {remaining.map((t, i) => {
-            const isNow = t.id === s.currentTaskId;
-            return (
-              <li key={t.id} className={isNow ? "next" : undefined}>
-                <span className="n">{i + 1}</span>
-                <span className="t">
-                  <SubjectBadge subject={t.subject} /> {t.title}
-                </span>
-                <span className="m">{t.minutes} 分</span>
-              </li>
-            );
-          })}
+          {(() => {
+            let idx = 0;
+            return plan.steps.map((st, i) => {
+              if (st.kind === "break") {
+                return (
+                  <li key={"b" + i} className="brk">
+                    <span className="n">·</span>
+                    <span className="t muted">休息 {Math.round(st.minutes)} 分钟</span>
+                    <span className="m">注意力 {st.aStart.toFixed(2)} → {st.aEnd.toFixed(2)}</span>
+                  </li>
+                );
+              }
+              idx += 1;
+              const t = tasks.get(s.planIds[idx - 1]);
+              if (!t) return null;
+              const isNow = t.id === s.currentTaskId;
+              const left = Math.max(0, st.minutes - (isNow ? elapsedMin : 0));
+              return (
+                <li key={"w" + i} className={isNow ? "next" : undefined}>
+                  <span className="n">{idx}</span>
+                  <span className="t">
+                    <SubjectBadge subject={t.subject} /> {t.title}
+                  </span>
+                  <span className="m">
+                    {isNow ? "剩 " : ""}
+                    {Math.round(left)} 分
+                  </span>
+                </li>
+              );
+            });
+          })()}
           {remaining.length === 0 ? <li className="muted">没有剩余任务。</li> : null}
         </ul>
         {s.results.length > 0 ? (

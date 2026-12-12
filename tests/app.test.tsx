@@ -89,6 +89,32 @@ describe("homework scheduler app", () => {
     expect(screen.getByText(/合计 3 小时 37 分/)).toBeTruthy();
   }, 30000);
 
+  it("keeps the timer climbing across the four-second persistence tick", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText("载入示例"));
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr").length).toBe(8);
+    });
+    fireEvent.click(screen.getByText("生成最优计划"));
+    await waitFor(() => {
+      expect(screen.getByText("开始执行")).toBeTruthy();
+    }, { timeout: 15000 });
+    fireEvent.click(screen.getByText("开始执行"));
+    await waitFor(() => {
+      expect(document.querySelector(".timer")).toBeTruthy();
+    });
+
+    const readTimer = () => {
+      const text = document.querySelector(".timer")?.textContent ?? "";
+      const m = /(\d\d):(\d\d)/.exec(text);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+    };
+    // 修复前：每 4 秒的持久化会把显示计时归零，永远到不了 5 秒。
+    await waitFor(() => {
+      expect(readTimer()).toBeGreaterThanOrEqual(5);
+    }, { timeout: 9000, interval: 200 });
+  }, 30000);
+
   it("counts the time while the page was closed", async () => {
     render(<App />);
     fireEvent.click(screen.getByText("载入示例"));

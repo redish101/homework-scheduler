@@ -267,6 +267,18 @@ export function InputScreen({ onStart, busy }: { onStart: (tasks: Task[], settin
             </select>
             <div className="hint">数学、物理这类作业在疲劳时明显更慢也更容易出错，开启后算法会先插入休息再开始。</div>
           </div>
+
+          <div className="field">
+            <label>必做优先</label>
+            <select
+              value={settings.priorityFirst === false ? "0" : "1"}
+              onChange={(e) => setSettings({ ...settings, priorityFirst: e.target.value === "1" })}
+            >
+              <option value="1">所有「必做」完成后再做其余作业</option>
+              <option value="0">不限顺序，完全按用时最短排</option>
+            </select>
+            <div className="hint">开启后必做任务一定排在最前面，各自仍在清醒时段开始；代价是总时长可能比无约束最优略长。</div>
+          </div>
         </div>
 
         <details style={{ marginTop: 16 }}>
