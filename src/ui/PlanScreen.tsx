@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { fmtMinutes, fmtShort, fmtTime, pct } from "../core/format";
 import { makeCtx, planForOrder } from "../core/plan";
-import { priorityNormalize } from "../core/solver";
 import { remainingTasks, solveParams } from "../core/session";
 import type { SessionState } from "../core/session";
 import { attentionLabel, modelFor, startBarrier } from "../core/model";
@@ -17,11 +16,17 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
     if (!plan || tasks.length === 0) return null;
     const ctx = makeCtx(tasks, solveParams(state, tasks));
     const mine = tasks.map((_, i) => i);
-    // 有「必做优先」约束时，和原始顺序比也要按同一规则校正，
-    // 否则基线违反约束、节省量恒为负，这一栏就永远显示不出来。
-    const order = state.settings.priorityFirst === false ? mine : priorityNormalize(ctx, mine);
-    return planForOrder(ctx, order, state.planAt).cost;
+    // 同一套规则下、按录入顺序执行的方案，用来做「多少分钟」的对照。
+    return planForOrder(ctx, mine, state.planAt).cost;
   }, [plan, state, tasks]);
+
+  const mustDoDone = useMemo(() => {
+    let end = -1;
+    for (const s of plan?.steps ?? []) {
+      if (s.kind === "work" && tasks[s.task]?.priority === 1) end = Math.max(end, s.endMin);
+    }
+    return end;
+  }, [plan, tasks]);
 
   if (!plan) {
     return (
@@ -42,7 +47,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
     const m = modelFor(state.settings);
     return plan.steps.every((s) => s.kind !== "work" || s.aStart >= startBarrier(m, tasks[s.task]) - 1e-9);
   }, [plan, tasks, state.settings]);
-  const priorityFirst = state.settings.priorityFirst !== false;
+  const emphasis = state.settings.emphasis ?? 1;
 
   return (
     <>
@@ -61,16 +66,13 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
                   在模型假设下，不存在比这更早做完的顺序或更省的休息安排（A* 已穷尽搜索，{solve.expansions.toLocaleString()} 个状态，
                   {latency < 1000 ? Math.round(latency) + " 毫秒" : (latency / 1000).toFixed(1) + " 秒"}）。模型假设见页尾。
                 </p>
-                {priorityFirst || hardProtected ? (
-                  <p className="small muted" style={{ marginTop: 6 }}>
-                    {priorityFirst ? "已包含「必做优先」约束：所有必做任务排在其他任务之前。" : ""}
-                    {priorityFirst && hardProtected ? " " : ""}
-                    {hardProtected
-                      ? "已包含「难题优先」约束：难度 4–5 的作业都在注意力 ≥ 0.6（必做的 ≥ 0.7）时开始。"
-                      : ""}
-                    可在录入页关闭这些约束，改按纯用时最短排列。
-                  </p>
-                ) : null}
+                <p className="small muted" style={{ marginTop: 6 }}>
+                  目标是总时长 + {emphasis === 0 ? "0（重要任务前置已关闭）" : emphasis >= 2 ? "强权重（7）" : "标准权重（1）"} ×
+                  加权平均完成时刻；权重按必做 1、应做 0.4、可选 0.12 再乘难度因子取。
+                  因此排在前面的不一定是「最短」，而是综合最优。
+                  {hardProtected ? "已包含「难题优先」约束：难度 4–5 的作业都在注意力 ≥ 0.6（必做的 ≥ 0.7）时开始。" : ""}
+                  两项都可在录入页调整。
+                </p>
               </>
             ) : (
               <>
@@ -89,7 +91,14 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
           <Stat k="作业本身" v={fmtShort(plan.workMinutes)} />
           <Stat k="切换损耗" v={fmtShort(plan.interferenceMinutes)} />
           <Stat k="休息" v={fmtShort(plan.breakMinutes)} />
-          {naiveGain > 1 ? <Stat k="较原始顺序节省" v={fmtShort(naiveGain)} good /> : null}
+          {naiveGain >= 0 ? (
+            <Stat k="较原始顺序节省" v={fmtShort(naiveGain)} good />
+          ) : (
+            <Stat k="较原始顺序多花" v={fmtShort(-naiveGain)} />
+          )}
+          {mustDoDone > 0 ? (
+            <Stat k="必做做完" v={fmtTime(state.planAt + mustDoDone * 60000)} sub={"第 " + Math.round(mustDoDone) + " 分钟"} />
+          ) : null}
         </div>
 
         <div className="bars" title="等效分钟构成">
@@ -174,7 +183,11 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
           <li>在注意力接近下限前安排 10–30 分钟休息，比拖到效率过低再休息更省总时长。</li>
           <li>上述损耗统一折算为分钟并一起最小化，因此在某些情况下增加一次休息反而使结束时间更早。</li>
           <li>难度越高的作业对注意力越敏感：疲劳时既变慢，也更容易出错返工，因此数学、物理这类作业被优先安排在清醒时段。</li>
-          {priorityFirst ? <li>必做任务整体排在其他任务之前，因此不会被推到深夜的低注意力时段。</li> : null}
+          {emphasis > 0 ? (
+            <li>
+              重要且困难的作业在目标里带权重：晚完成一分钟的代价高于简单作业，因此它们被系统性地拉向前半程，而不再需要「必做必须排最前」这类硬约束。
+            </li>
+          ) : null}
         </ol>
       </Section>
     </>

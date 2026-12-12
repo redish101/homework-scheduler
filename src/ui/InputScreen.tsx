@@ -269,15 +269,16 @@ export function InputScreen({ onStart, busy }: { onStart: (tasks: Task[], settin
           </div>
 
           <div className="field">
-            <label>必做优先</label>
+            <label>重要任务前置</label>
             <select
-              value={settings.priorityFirst === false ? "0" : "1"}
-              onChange={(e) => setSettings({ ...settings, priorityFirst: e.target.value === "1" })}
+              value={String(settings.emphasis ?? 1)}
+              onChange={(e) => setSettings({ ...settings, emphasis: Number(e.target.value) as 0 | 1 | 2 })}
             >
-              <option value="1">所有「必做」完成后再做其余作业</option>
-              <option value="0">不限顺序，完全按用时最短排</option>
+              <option value="1">标准：重要且困难的作业整体前移</option>
+              <option value="2">强：尽量在前半程完成重要作业</option>
+              <option value="0">关闭：只求总用时最短</option>
             </select>
-            <div className="hint">开启后必做任务一定排在最前面，各自仍在清醒时段开始；代价是总时长可能比无约束最优略长。</div>
+            <div className="hint">「必做」和难度高的作业晚完成会按权重折算成额外分钟，算法据此把它们往前排；休息与机械性作业的注意力模型不变。</div>
           </div>
         </div>
 

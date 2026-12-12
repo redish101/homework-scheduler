@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { modelFor } from "../src/core/model";
 import { makeCtx, planForOrder } from "../src/core/plan";
-import { priorityFeasible, solve } from "../src/core/solver";
+import { importanceWeight } from "../src/core/model";
+import { solve } from "../src/core/solver";
 import type { Settings, SolveParams, Task } from "../src/core/types";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
@@ -50,13 +51,30 @@ function permutations(n: number): number[][] {
 }
 
 function brute(t: Task[], p: SolveParams): number {
+  return bruteBy(t, p, (plan) => plan.objective);
+}
+
+function bruteCost(t: Task[], p: SolveParams): number {
+  return bruteBy(t, p, (plan) => plan.cost);
+}
+
+function bruteBy(t: Task[], p: SolveParams, score: (plan: ReturnType<typeof planForOrder>) => number): number {
   const ctx = makeCtx(t, p);
   let best = Infinity;
   for (const order of permutations(t.length)) {
-    const c = planForOrder(ctx, order, 0).cost;
-    if (c < best) best = c;
+    const s = score(planForOrder(ctx, order, 0));
+    if (s < best) best = s;
   }
   return best;
+}
+
+/** When a task is finished, in minutes from the plan start. */
+function endOf(tasks: Task[], order: number[], plan: ReturnType<typeof planForOrder>, id: string): number {
+  const idx = tasks.findIndex((t) => t.id === id);
+  const step = plan.steps.find((s) => s.kind === "work" && s.task === idx);
+  if (!step) throw new Error("task not scheduled: " + id);
+  void order;
+  return step.endMin;
 }
 
 describe("solver", () => {
@@ -65,8 +83,15 @@ describe("solver", () => {
     const out = solve(tasks, p, 0);
     const opt = brute(tasks, p);
     expect(out.result.proven).toBe(true);
-    expect(out.result.cost).toBeCloseTo(opt, 6);
+    expect(out.plan.objective).toBeCloseTo(opt, 6);
     expect(out.plan.order.length).toBe(5);
+  });
+
+  it("with emphasis off it is the pure shortest-finish optimum", () => {
+    const p: SolveParams = { ...params(tasks), emphasis: 0 };
+    const out = solve(tasks, p, 0);
+    expect(out.plan.cost).toBeCloseTo(bruteCost(tasks, p), 6);
+    expect(out.plan.objective).toBeCloseTo(out.plan.cost, 6);
   });
 
   it("matches brute force on a 6-task set with tight attention", () => {
@@ -78,15 +103,15 @@ describe("solver", () => {
     p.model = modelFor(settings({ maxContinuous: 30 }));
     const out = solve(six, p, 0);
     const opt = brute(six, p);
-    expect(out.result.cost).toBeCloseTo(opt, 6);
+    expect(out.plan.objective).toBeCloseTo(opt, 6);
   });
 
   it("beats the user's own order and keeps every task exactly once", () => {
     const p = params(tasks);
     const ctx = makeCtx(tasks, p);
-    const original = planForOrder(ctx, [0, 1, 2, 3, 4], 0).cost;
+    const original = planForOrder(ctx, [0, 1, 2, 3, 4], 0).objective;
     const out = solve(tasks, p, 0);
-    expect(out.result.cost).toBeLessThanOrEqual(original + 1e-9);
+    expect(out.plan.objective).toBeLessThanOrEqual(original + 1e-9);
     expect([...out.plan.order].sort()).toEqual([0, 1, 2, 3, 4]);
   });
 
@@ -112,24 +137,24 @@ describe("solver", () => {
     expect(out.result.gap).toBeGreaterThanOrEqual(0);
   });
 
-  it("matches brute force on all 7! orders", () => {
+  it("matches brute force on all 7! orders under strong emphasis", () => {
     const seven = [
       ...tasks,
       { id: "t7", subject: "生物", title: "遗传题", minutes: 35, difficulty: 4, kind: "thinking", priority: 2 } as Task,
       { id: "t8", subject: "政治", title: "小论文", minutes: 20, difficulty: 2, kind: "writing", priority: 3 } as Task,
     ];
-    const p = params(seven);
+    const p: SolveParams = { ...params(seven), emphasis: 2 };
     const out = solve(seven, p, 0);
     const opt = brute(seven, p);
     expect(out.result.proven).toBe(true);
-    expect(out.result.cost).toBeCloseTo(opt, 6);
+    expect(out.plan.objective).toBeCloseTo(opt, 6);
   }, 120000);
 
   it("is deterministic for the same input", () => {
     const a = solve(tasks, params(tasks), 0);
     const b = solve(tasks, params(tasks), 0);
     expect(a.plan.order).toEqual(b.plan.order);
-    expect(a.result.cost).toBe(b.result.cost);
+    expect(a.plan.objective).toBe(b.plan.objective);
   });
 
   it("emits a self-consistent timeline", () => {
@@ -222,7 +247,7 @@ describe("难题优先", () => {
 });
 
 
-describe("必做优先约束", () => {
+describe("重要任务前置（加权目标）", () => {
   const plan: Task[] = [
     { id: "q1", subject: "数学", title: "导数", minutes: 40, difficulty: 5, kind: "thinking", priority: 1 },
     { id: "q2", subject: "英语", title: "阅读", minutes: 25, difficulty: 2, kind: "memory", priority: 1 },
@@ -231,42 +256,49 @@ describe("必做优先约束", () => {
     { id: "q5", subject: "历史", title: "背诵", minutes: 20, difficulty: 1, kind: "mechanical", priority: 2 },
   ];
 
-  it("把每项必做排在最前，且等于约束下的暴力最优", () => {
-    const p: SolveParams = { ...params(plan), priorityFirst: true, a0: 0.86 };
-    const out = solve(plan, p, 0);
-    expect(out.result.proven).toBe(true);
-
-    const order = out.plan.order;
-    const firstOther = order.findIndex((i) => plan[i].priority !== 1);
-    order.forEach((i, pos) => {
-      if (plan[i].priority === 1) expect(pos).toBeLessThan(firstOther === -1 ? Infinity : firstOther);
-    });
-
-    const ctx = makeCtx(plan, p);
-    let best = Infinity;
-    for (const perm of permutations(5)) {
-      if (!priorityFeasible(ctx, perm)) continue;
-      best = Math.min(best, planForOrder(ctx, perm, 0).cost);
-    }
-    expect(out.result.cost).toBeCloseTo(best, 6);
-
-    const free = solve(plan, { ...p, priorityFirst: false }, 0);
-    expect(out.result.cost).toBeGreaterThanOrEqual(free.result.cost - 1e-9);
+  it("权重把必做、困难的任务排在前面", () => {
+    const hardMust = plan[0];
+    const easyMust = plan[1];
+    const hardOptional = plan[3];
+    const easyOptional = plan[4];
+    expect(importanceWeight(hardMust)).toBeGreaterThan(importanceWeight(easyMust));
+    expect(importanceWeight(hardMust)).toBeGreaterThan(importanceWeight(hardOptional));
+    // 应做且简单的任务权重最低：0.4 * 0.5
+    expect(importanceWeight(easyOptional)).toBeCloseTo(0.4 * 0.5, 9);
   });
 
-  it("启发式分支同样遵守必做优先", () => {
+  it("强前置下等于加权目标的暴力最优", () => {
+    const p: SolveParams = { ...params(plan), emphasis: 2, a0: 0.86 };
+    const out = solve(plan, p, 0);
+    expect(out.result.proven).toBe(true);
+    expect(out.plan.objective).toBeCloseTo(brute(plan, p), 6);
+  });
+
+  it("强前置把必做推向前半程，且总时长只小幅增加", () => {
+    const base0: SolveParams = { ...params(plan), emphasis: 0, a0: 0.86 };
+    const off = solve(plan, base0, 0);
+    const on = solve(plan, { ...base0, emphasis: 2 }, 0);
+    const lastMustOff = Math.max(endOf(plan, off.plan.order, off.plan, "q1"), endOf(plan, off.plan.order, off.plan, "q2"));
+    const lastMustOn = Math.max(endOf(plan, on.plan.order, on.plan, "q1"), endOf(plan, on.plan.order, on.plan, "q2"));
+    expect(lastMustOn).toBeLessThan(lastMustOff);
+    expect(on.plan.cost).toBeGreaterThanOrEqual(off.plan.cost - 1e-9);
+    expect(on.plan.cost).toBeLessThan(off.plan.cost * 1.08);
+    // 硬约束取消后，必做不再必须占据前两名，但必须显著前移。
+    expect(lastMustOn).toBeLessThan(on.plan.cost * 0.6);
+  });
+
+  it("启发式分支同样会照顾权重", () => {
     const many: Task[] = [];
     for (let i = 0; i < 18; i++) {
       const f = fixture[i % fixture.length];
       many.push({ ...f, id: "r" + i, minutes: f.minutes + (i % 3) * 5 } as Task);
     }
-    const p: SolveParams = { ...params(many), priorityFirst: true };
+    const p: SolveParams = { ...params(many), emphasis: 2 };
     p.budgets = { maxLabels: 400000, maxMs: 1200, exactMaxN: 12 };
     const out = solve(many, p, 0);
-    const order = out.plan.order;
-    const firstOther = order.findIndex((i) => many[i].priority !== 1);
-    order.forEach((i, pos) => {
-      if (many[i].priority === 1) expect(pos).toBeLessThan(firstOther === -1 ? Infinity : firstOther);
-    });
+    const ids = many.filter((t) => t.priority === 1).map((t) => t.id);
+    const ends = ids.map((id) => endOf(many, out.plan.order, out.plan, id));
+    const mean = ends.reduce((a, b) => a + b, 0) / ends.length;
+    expect(mean).toBeLessThan(out.plan.cost * 0.6);
   });
 });

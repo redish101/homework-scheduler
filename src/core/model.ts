@@ -37,6 +37,30 @@ export function startBarrier(m: ModelParams, task: Task): number {
   return Math.min(0.95, bar);
 }
 
+/**
+ * How much a task is worth finishing early. "必做" and hard tasks carry the
+ * most weight, optional easy ones almost none. Used as w_i in the objective
+ * J + lambda * sum(w_i * C_i) / sum(w), i.e. lambda prices *weighted mean*
+ * completion time so the strength of the emphasis does not drift with the
+ * number of tasks.
+ */
+export function importanceWeight(task: Task): number {
+  const byPriority = task.priority === 1 ? 1 : task.priority === 2 ? 0.4 : 0.12;
+  const byDifficulty = 0.5 + 0.5 * ((clamp(task.difficulty, 1, 5) - 1) / 4);
+  return byPriority * byDifficulty;
+}
+
+/**
+ * lambda for the three emphasis levels offered in the UI, calibrated on the
+ * 8-task and 12-task sample sets: 1 costs ~1-2% makespan and puts the must-do
+ * block inside the first half of the evening, 7 costs ~4-5% and puts it at
+ * the very front.
+ */
+export function emphasisLambda(level: number): number {
+  if (level <= 0) return 0;
+  return level >= 2 ? 7 : 1;
+}
+
 /** Cognitive load in [0.08, 1]; a 5/5 writing task is a full battery per 60 min. */
 export function loadOf(task: Task): number {
   const l = 0.2 + 0.7 * ((task.difficulty - 1) / 4) + KIND_LOAD[task.kind];

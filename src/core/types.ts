@@ -46,8 +46,11 @@ export interface Settings {
   focusFeedback: boolean;
   /** Start tasks of difficulty >= 4 only while attention is high enough. Default on. */
   protectHard?: boolean;
-  /** Schedule every "must do" task before any other task. Default on. */
-  priorityFirst?: boolean;
+  /**
+   * How hard to pull important, difficult tasks towards the start of the plan.
+   * 0 = pure shortest finish, 1 = standard, 2 = strong. Default 1.
+   */
+  emphasis?: 0 | 1 | 2;
 }
 
 export interface ModelParams {
@@ -96,6 +99,8 @@ export interface Plan {
   steps: PlanStep[];
   /** Total expected minutes at the desk; work + interference + break. */
   cost: number;
+  /** Weighted objective the plan actually minimises: cost + lambda * sum(w_i * C_i). */
+  objective: number;
   workMinutes: number;
   interferenceMinutes: number;
   breakMinutes: number;
@@ -116,8 +121,10 @@ export interface SolveParams {
   pace: number[];
   model: ModelParams;
   budgets: SolveBudgets;
-  /** Ordering constraint: all priority-1 tasks come first (default off here; the app turns it on). */
-  priorityFirst?: boolean;
+  /** 0 = pure makespan, 1 = standard importance emphasis, 2 = strong. Default 1. */
+  emphasis?: 0 | 1 | 2;
+  /** Direct override of the emphasis weight (tests, tuning); wins over emphasis. */
+  lambda?: number;
 }
 
 export interface SolveResult {

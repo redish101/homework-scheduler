@@ -1,4 +1,4 @@
-import { attentionSensitivity, mustBreak, productivity, recover, startBarrier } from "./model";
+import { attentionSensitivity, emphasisLambda, importanceWeight, mustBreak, productivity, recover, startBarrier } from "./model";
 import { subjectSimilarity } from "./subjects";
 import type { ModelParams, Plan, PlanStep, SolveParams, Task } from "./types";
 
@@ -15,6 +15,12 @@ export interface Ctx {
   barrier: number[];
   /** Flat n*n interference matrix. */
   sw: Float64Array;
+  /** How much finishing task i early is worth (0 would be a pure makespan objective). */
+  w: number[];
+  /** Weight on the *mean weighted completion time*; 0 keeps the plain makespan objective. */
+  lambda: number;
+  /** Sum of w; the objective charges lambda * (w_i * C_i) / totalW per task-minute. */
+  wTotal: number;
   m: ModelParams;
   a0: number;
 }
@@ -40,7 +46,21 @@ export function makeCtx(tasks: Task[], params: SolveParams): Ctx {
       sw[i * n + j] = Math.max(0, params.model.interference * sim + params.model.whiplash * whip - bonus);
     }
   }
-  return { tasks, n, pace: params.pace, tEff, load, kd, barrier, sw, m: params.model, a0: params.a0 };
+  return {
+    tasks,
+    n,
+    pace: params.pace,
+    tEff,
+    load,
+    kd,
+    barrier,
+    sw,
+    w: tasks.map((t) => importanceWeight(t)),
+    lambda: params.lambda ?? emphasisLambda(params.emphasis ?? 1),
+    wTotal: tasks.reduce((s, t) => s + importanceWeight(t), 0),
+    m: params.model,
+    a0: params.a0,
+  };
 }
 
 /**
@@ -68,6 +88,7 @@ export function switchAt(ctx: Ctx, prev: number, next: number): number {
 }
 
 interface Label {
+  /** Weighted objective so far: sum of minutes, each charged (1 + lambda * remaining weight). */
   cost: number;
   a: number;
   parent: number;
@@ -89,8 +110,14 @@ function insertFrontier(arr: Label[], label: Label): void {
 
 /**
  * Exact plan for a fixed task order: at each boundary it picks the break length
- * (including none) that minimises total elapsed time. Attention is never
- * discretised; the frontier keeps only non-dominated (cost, attention) pairs.
+ * (including none) that minimises the weighted objective. Attention is never
+ * discretised; the frontier keeps only non-dominated (objective, attention) pairs.
+ *
+ * The objective is J + lambda * sum(w_i * C_i), where C_i is the moment task i
+ * finishes. Written per minute, every minute spent while task i is still open
+ * costs (1 + lambda * w_i); so at position k the multiplier is
+ * 1 + lambda * (suffix weight), a constant of that layer. That keeps the layer
+ * transition additive and the dominance argument intact.
  */
 export function planForOrder(
   ctx: Ctx,
@@ -104,6 +131,7 @@ export function planForOrder(
       order: [],
       steps: [],
       cost: 0,
+      objective: 0,
       workMinutes: 0,
       interferenceMinutes: 0,
       breakMinutes: 0,
@@ -112,6 +140,10 @@ export function planForOrder(
     };
   }
 
+  const suffixW = new Array<number>(n + 1).fill(0);
+  for (let k = n - 1; k >= 0; k--) suffixW[k] = suffixW[k + 1] + ctx.w[order[k]];
+  const scale = ctx.wTotal > 0 ? ctx.lambda / ctx.wTotal : 0;
+
   let frontier: Label[] = [{ cost: 0, a: ctx.a0, parent: -1, brk: 0 }];
   const layers: Label[][] = [frontier];
   let remaining = order.reduce((s, i) => s + ctx.tEff[i], 0);
@@ -119,6 +151,7 @@ export function planForOrder(
   for (let k = 0; k < n; k++) {
     const j = order[k];
     const prev = k === 0 ? -1 : order[k - 1];
+    const factor = 1 + scale * suffixW[k];
     const allBreaks = [0, ...ctx.m.breakOptions];
     const next: Label[] = [];
     for (let li = 0; li < frontier.length; li++) {
@@ -131,7 +164,7 @@ export function planForOrder(
         if (forcedHere && aB <= ctx.m.aFloor + 1e-9) continue;
         if (!meetsHardBarrier(ctx, j, aB)) continue;
         const { wall, aEnd } = workAt(ctx, j, aB);
-        const cost = lab.cost + b + wall + switchAt(ctx, prev, j);
+        const cost = lab.cost + (b + wall + switchAt(ctx, prev, j)) * factor;
         insertFrontier(next, { cost, a: aEnd, parent: li, brk: b });
       }
     }
@@ -205,6 +238,7 @@ export function planForOrder(
     order,
     steps,
     cost: cursor,
+    objective: frontier[best].cost,
     workMinutes,
     interferenceMinutes,
     breakMinutes,
@@ -213,7 +247,7 @@ export function planForOrder(
   };
 }
 
-/** Cost only; used by the local search, which evaluates thousands of orders. */
+/** Weighted objective only; used by the local search, which evaluates thousands of orders. */
 export function costOfOrder(ctx: Ctx, order: number[]): number {
-  return planForOrder(ctx, order, 0).cost;
+  return planForOrder(ctx, order, 0).objective;
 }
