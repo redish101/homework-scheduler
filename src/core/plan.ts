@@ -1,4 +1,4 @@
-import { mustBreak, productivity, recover } from "./model";
+import { attentionSensitivity, mustBreak, productivity, recover } from "./model";
 import { subjectSimilarity } from "./subjects";
 import type { ModelParams, Plan, PlanStep, SolveParams, Task } from "./types";
 
@@ -9,6 +9,8 @@ export interface Ctx {
   /** Nominal minutes after applying the personal pace multiplier. */
   tEff: number[];
   load: number[];
+  /** How strongly each task's speed depends on attention (difficulty). */
+  kd: number[];
   /** Flat n*n interference matrix. */
   sw: Float64Array;
   m: ModelParams;
@@ -24,6 +26,7 @@ export function makeCtx(tasks: Task[], params: SolveParams): Ctx {
     const v = l + base;
     return Math.min(1, Math.max(0.08, v));
   });
+  const kd = tasks.map((t) => attentionSensitivity(t.difficulty));
   const sw = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
@@ -34,14 +37,27 @@ export function makeCtx(tasks: Task[], params: SolveParams): Ctx {
       sw[i * n + j] = Math.max(0, params.model.interference * sim + params.model.whiplash * whip - bonus);
     }
   }
-  return { tasks, n, pace: params.pace, tEff, load, sw, m: params.model, a0: params.a0 };
+  return { tasks, n, pace: params.pace, tEff, load, kd, sw, m: params.model, a0: params.a0 };
 }
 
-/** Real minutes and attention after doing task j at attention a. */
+/**
+ * Minutes actually spent, attention afterwards, and the expected rework caused by
+ * doing task j at attention a. Rework grows with how much attention is missing and
+ * with how much the task depends on it, so hard tasks pay for being done tired.
+ */
 export function workAt(ctx: Ctx, j: number, a: number): { wall: number; aEnd: number } {
   const aEnd = Math.max(ctx.m.aFloor, a - (ctx.load[j] * ctx.tEff[j]) / ctx.m.drainK);
-  const pAvg = productivity((a + aEnd) / 2);
-  return { wall: ctx.tEff[j] / pAvg, aEnd };
+  const aAvg = (a + aEnd) / 2;
+  const pAvg = productivity(aAvg, ctx.kd[j]);
+  // Tired work on a hard task is slow *and* sloppy: the rework fraction is the
+  // second reason difficulty should meet a fresh mind.
+  const reworkFactor = 1 + ctx.m.rework * ctx.kd[j] * (1 - aAvg);
+  return { wall: (ctx.tEff[j] * reworkFactor) / pAvg, aEnd };
+}
+
+/** True when the task may start now: hard tasks wait for a fresh mind. */
+export function meetsHardBarrier(ctx: Ctx, j: number, a: number): boolean {
+  return ctx.m.hardMinAttention <= 0 || ctx.tasks[j].difficulty < ctx.m.hardDifficulty || a >= ctx.m.hardMinAttention - 1e-9;
 }
 
 export function switchAt(ctx: Ctx, prev: number, next: number): number {
@@ -110,10 +126,17 @@ export function planForOrder(
       for (const b of choices) {
         const aB = b > 0 ? recover(lab.a, b, ctx.m) : lab.a;
         if (forcedHere && aB <= ctx.m.aFloor + 1e-9) continue;
+        if (!meetsHardBarrier(ctx, j, aB)) continue;
         const { wall, aEnd } = workAt(ctx, j, aB);
         const cost = lab.cost + b + wall + switchAt(ctx, prev, j);
         insertFrontier(next, { cost, a: aEnd, parent: li, brk: b });
       }
+    }
+    if (next.length === 0) {
+      // The barrier cannot be met for this position (e.g. a very short remainder);
+      // fall back to the latency-optimal choice rather than leaving no plan.
+      const relaxed: Ctx = { ...ctx, m: { ...ctx.m, hardMinAttention: 0 } };
+      return planForOrder(relaxed, order, startAt, opts);
     }
     frontier = next;
     layers.push(next);

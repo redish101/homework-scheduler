@@ -67,6 +67,28 @@ describe("homework scheduler app", () => {
     });
     expect(loadSession()).toBeNull();
   });
+  it("lets the estimate field be cleared and retyped", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByText("载入示例"));
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr").length).toBe(8);
+    });
+    const inputs = screen.getAllByLabelText("预计分钟") as HTMLInputElement[];
+    const first = inputs[0];
+    expect(first.value).toBe("45");
+
+    fireEvent.focus(first);
+    fireEvent.change(first, { target: { value: "" } });
+    expect(first.value).toBe("");
+    fireEvent.change(first, { target: { value: "12" } });
+    fireEvent.blur(first);
+    await waitFor(() => {
+      expect(first.value).toBe("12");
+    });
+    // 合计从 4 小时 10 分变成 3 小时 37 分。
+    expect(screen.getByText(/合计 3 小时 37 分/)).toBeTruthy();
+  }, 30000);
+
   it("counts the time while the page was closed", async () => {
     render(<App />);
     fireEvent.click(screen.getByText("载入示例"));

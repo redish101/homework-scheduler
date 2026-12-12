@@ -46,7 +46,7 @@ run("benchmark", () => {
             weights: { interference: 6, whiplash: 4, mechanicalBonus: 3 },
             focusFeedback: true,
           }),
-          budgets: { ...BUDGETS, maxLabels: 600_000 },
+          budgets: BUDGETS,
         };
         const t0 = performance.now();
         const { plan, result } = solve(tasks, params, Date.now());

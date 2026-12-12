@@ -195,3 +195,29 @@ describe("跳过休息", () => {
     expect(plan.steps.filter((s) => s.kind === "work").length).toBe(3);
   });
 });
+
+describe("难题优先", () => {
+  const mixed: Task[] = [
+    { id: "h1", subject: "数学", title: "导数", minutes: 45, difficulty: 5, kind: "thinking", priority: 1 },
+    { id: "h2", subject: "物理", title: "电磁", minutes: 35, difficulty: 4, kind: "thinking", priority: 1 },
+    { id: "h3", subject: "语文", title: "背诵", minutes: 25, difficulty: 2, kind: "memory", priority: 2 },
+    { id: "h4", subject: "化学", title: "默写", minutes: 20, difficulty: 1, kind: "mechanical", priority: 3 },
+  ];
+
+  it("难度 4 以上的任务只在注意力 0.6 以上开始", () => {
+    const p: SolveParams = { ...params(mixed, settings({ protectHard: true })), a0: 0.5 };
+    const out = solve(mixed, p, 0);
+    const hard = out.plan.steps.filter((s) => s.kind === "work" && mixed[s.task].difficulty >= 4);
+    expect(hard.length).toBe(2);
+    for (const s of hard) expect(s.aStart).toBeGreaterThanOrEqual(0.6 - 1e-9);
+  });
+
+  it("约束只会让总时长变长，不会变短", () => {
+    const base = params(mixed, settings({ protectHard: true }));
+    base.a0 = 0.72;
+    const protectedRun = solve(mixed, base, 0);
+    const free = solve(mixed, { ...base, model: modelFor(settings({ protectHard: false })) }, 0);
+    expect(protectedRun.result.cost).toBeGreaterThanOrEqual(free.result.cost - 1e-9);
+  });
+});
+

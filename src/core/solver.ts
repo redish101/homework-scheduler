@@ -1,5 +1,5 @@
-import { mustBreak, productivity, recover } from "./model";
-import { makeCtx, planForOrder, type Ctx } from "./plan";
+import { mustBreak, recover } from "./model";
+import { makeCtx, meetsHardBarrier, planForOrder, workAt, type Ctx } from "./plan";
 import type { Plan, SolveParams, SolveResult, Task } from "./types";
 
 const EPS = 1e-9;
@@ -182,11 +182,10 @@ function exactOrder(ctx: Ctx, params: SolveParams, incumbent: number[], deadline
       for (let j = 0; j < n; j++) {
         const bit = 1 << j;
         if (mask & bit) continue;
-        const tEff = ctx.tEff[j];
-        const aEnd = Math.max(ctx.m.aFloor, a - (ctx.load[j] * tEff) / ctx.m.drainK);
-        const pAvg = productivity((a + aEnd) / 2);
+        if (!meetsHardBarrier(ctx, j, a)) continue;
+        const { wall, aEnd } = workAt(ctx, j, a);
         const sw = last < 0 ? 0 : ctx.sw[last * n + j];
-        const g2 = g + tEff / pAvg + sw;
+        const g2 = g + wall + sw;
         const nextMask = mask | bit;
         if (nextMask === full) {
           if (g2 < bestCost - EPS) {
@@ -229,16 +228,20 @@ function greedyOrder(ctx: Ctx, seed: number[]): number[] {
     let pickCost = Infinity;
     for (let k = 0; k < left.length; k++) {
       const j = left[k];
-      const aEnd = Math.max(ctx.m.aFloor, a - (ctx.load[j] * ctx.tEff[j]) / ctx.m.drainK);
-      const pAvg = productivity((a + aEnd) / 2);
-      const cost = ctx.tEff[j] / pAvg + (last < 0 ? 0 : ctx.sw[last * ctx.n + j]);
+      if (!meetsHardBarrier(ctx, j, a)) continue;
+      const cost = workAt(ctx, j, a).wall + (last < 0 ? 0 : ctx.sw[last * ctx.n + j]);
       if (cost < pickCost) {
         pickCost = cost;
         pick = k;
       }
     }
+    if (pickCost === Infinity) {
+      // Nothing is allowed to start at this attention; rest and retry.
+      a = recover(a, 15, ctx.m);
+      continue;
+    }
     const j = left.splice(pick, 1)[0];
-    const aEnd = Math.max(ctx.m.aFloor, a - (ctx.load[j] * ctx.tEff[j]) / ctx.m.drainK);
+    const aEnd = workAt(ctx, j, a).aEnd;
     a = aEnd;
     last = j;
     remaining -= ctx.tEff[j];

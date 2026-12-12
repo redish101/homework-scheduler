@@ -7,11 +7,21 @@ export const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > h
 export const A_FLOOR = 0.4;
 
 /**
- * Productivity multiplier at attention A. 1 at A = 1, 0.82 at the floor.
- * p(0.4) = 0.82 means an exhausted student needs ~22% longer than the estimate.
+ * How much attention matters for this task. Hard tasks (maths, physics) lose
+ * more speed when attention drops, so it pays to do them while fresh; easy and
+ * mechanical tasks barely notice. k = 0.30 for 1/5, 0.50 for 5/5.
  */
-export function productivity(a: number): number {
-  return 0.7 + 0.3 * clamp(a, 0, 1);
+export function attentionSensitivity(difficulty: number): number {
+  return 0.25 + 0.075 * (clamp(difficulty, 1, 5) - 1);
+}
+
+/**
+ * Productivity multiplier at attention A: 1 at A = 1, 1 - k * (1 - A) at A.
+ * With k = 0.5 (5/5 task) an exhausted student needs ~43% longer; with k = 0.3
+ * (1/5 task) only ~22%.
+ */
+export function productivity(a: number, k = 0.3): number {
+  return 1 - clamp(k, 0, 1) * (1 - clamp(a, 0, 1));
 }
 
 /** Cognitive load in [0.08, 1]; a 5/5 writing task is a full battery per 60 min. */
@@ -44,7 +54,7 @@ export function stepCost(
   m: ModelParams,
 ): { wall: number; aEnd: number; pAvg: number; switchCost: number } {
   const aEnd = Math.max(m.aFloor, a - (loadOf(task) * minutes) / m.drainK);
-  const pAvg = productivity((a + aEnd) / 2);
+  const pAvg = productivity((a + aEnd) / 2, attentionSensitivity(task.difficulty));
   const wall = minutes / pAvg;
   const switchCost = prev ? interferenceCost(prev, task, m) : 0;
   return { wall, aEnd, pAvg, switchCost };
@@ -82,6 +92,9 @@ export function modelFor(settings: Settings): ModelParams {
     whiplash: settings.weights.whiplash,
     mechanicalBonus: settings.weights.mechanicalBonus,
     microWork: 8,
+    rework: 0.6,
+    hardDifficulty: 4,
+    hardMinAttention: settings.protectHard === false ? 0 : 0.6,
   };
 }
 

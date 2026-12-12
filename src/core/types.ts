@@ -44,6 +44,8 @@ export interface Settings {
   weights: Weights;
   /** Ask for a 1..5 self report after each task. */
   focusFeedback: boolean;
+  /** Start tasks of difficulty >= 4 only while attention is high enough. Default on. */
+  protectHard?: boolean;
 }
 
 export interface ModelParams {
@@ -61,6 +63,11 @@ export interface ModelParams {
   mechanicalBonus: number;
   /** Below this many remaining nominal minutes, no forced break. */
   microWork: number;
+  /** Expected rework per unit of "hard task done tired". */
+  rework: number;
+  /** Tasks at or above this difficulty must start at hardMinAttention (0 = rule off). */
+  hardDifficulty: number;
+  hardMinAttention: number;
 }
 
 /** One action in a plan: either work on a task, or rest. */
@@ -85,7 +92,7 @@ export interface PlanStep {
 export interface Plan {
   order: number[];
   steps: PlanStep[];
-  /** Total elapsed minutes; equals work + interference + break. */
+  /** Total expected minutes at the desk; work + interference + break. */
   cost: number;
   workMinutes: number;
   interferenceMinutes: number;

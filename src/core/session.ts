@@ -3,7 +3,7 @@ import type { Calibration } from "./calibrate";
 import { initialAttention, modelFor } from "./model";
 import type { Plan, SolveBudgets, SolveParams, SolveResult, Settings, Task, TaskResult, HistoryEntry } from "./types";
 
-export const BUDGETS: SolveBudgets = { maxLabels: 900_000, maxMs: 3_500, exactMaxN: 12 };
+export const BUDGETS: SolveBudgets = { maxLabels: 1_000_000, maxMs: 3_000, exactMaxN: 12 };
 
 export interface ReviewAfterTask {
   taskId: string;
@@ -126,6 +126,7 @@ export function defaultSettings(): Settings {
     endAt: "",
     weights: { interference: 6, whiplash: 4, mechanicalBonus: 3 },
     focusFeedback: true,
+    protectHard: true,
   };
 }
 

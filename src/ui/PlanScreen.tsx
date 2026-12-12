@@ -33,6 +33,10 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
   const latency = solve?.ms ?? 0;
   const endTarget = state.settings.endAt ? dayStart(state.planAt) + hhmm(state.settings.endAt) * 60000 : 0;
   const overrun = endTarget > 0 && finish > endTarget ? finish - endTarget : 0;
+  const hardProtected = useMemo(() => {
+    if (state.settings.protectHard === false) return false;
+    return plan.steps.every((s) => s.kind !== "work" || tasks[s.task].difficulty < 4 || s.aStart >= 0.6 - 1e-9);
+  }, [plan, tasks, state.settings.protectHard]);
 
   return (
     <>
@@ -51,6 +55,11 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
                   在模型假设下，不存在比这更早做完的顺序或更省的休息安排（A* 已穷尽搜索，{solve.expansions.toLocaleString()} 个状态，
                   {latency < 1000 ? Math.round(latency) + " 毫秒" : (latency / 1000).toFixed(1) + " 秒"}）。模型假设见页尾。
                 </p>
+                {hardProtected ? (
+                  <p className="small muted" style={{ marginTop: 6 }}>
+                    其中已包含「难题优先」约束：难度 4–5 的作业都安排在注意力 ≥ 0.6 时开始。可在录入页关闭该约束，改按纯用时最短排列。
+                  </p>
+                ) : null}
               </>
             ) : (
               <>
@@ -153,6 +162,7 @@ export function PlanScreen({ state, onStart, onEdit }: { state: SessionState; on
           <li>两道高难度任务相接会拉长第二项的用时；中间插入抄写、默写类任务可抵消部分损耗。</li>
           <li>在注意力接近下限前安排 10–30 分钟休息，比拖到效率过低再休息更省总时长。</li>
           <li>上述损耗统一折算为分钟并一起最小化，因此在某些情况下增加一次休息反而使结束时间更早。</li>
+          <li>难度越高的作业对注意力越敏感：疲劳时既变慢，也更容易出错返工，因此数学、物理这类作业被优先安排在清醒时段。</li>
         </ol>
       </Section>
     </>

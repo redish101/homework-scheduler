@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { KIND_LABEL, subjectTone } from "../core/subjects";
 import type { Subject, TaskKind } from "../core/types";
@@ -16,6 +17,53 @@ export function DifficultyDots({ d }: { d: number }) {
       {"●".repeat(d)}
       <i>{"●".repeat(5 - d)}</i>
     </span>
+  );
+}
+
+/**
+ * Number input that lets the field be empty while typing. Committing happens on
+ * blur or Enter, so a half-typed value never overwrites the task.
+ */
+export function NumberField(props: {
+  value: number;
+  min?: number;
+  max?: number;
+  onCommit: (v: number) => void;
+  ariaLabel?: string;
+}) {
+  const { value, min = 1, max = 600, onCommit } = props;
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!editing) setText(String(value));
+  }, [value, editing]);
+
+  const commit = () => {
+    setEditing(false);
+    const n = Math.round(Number(text));
+    if (text.trim() === "" || !Number.isFinite(n)) {
+      setText(String(value));
+      return;
+    }
+    const v = Math.min(max, Math.max(min, n));
+    setText(String(v));
+    if (v !== value) onCommit(v);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={props.ariaLabel}
+      value={text}
+      onFocus={() => setEditing(true)}
+      onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, ""))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
   );
 }
 

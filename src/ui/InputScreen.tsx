@@ -4,7 +4,7 @@ import { newTaskId, sampleTasks } from "../core/sample";
 import { defaultSettings } from "../core/session";
 import { KIND_LABEL, SUBJECTS } from "../core/subjects";
 import type { Settings, Subject, Task, TaskKind } from "../core/types";
-import { DifficultyDots } from "./common";
+import { DifficultyDots, NumberField } from "./common";
 
 const DRAFT_KEY = "hw-scheduler/v1/draft";
 
@@ -109,12 +109,12 @@ export function InputScreen({ onStart, busy }: { onStart: (tasks: Task[], settin
                     />
                   </td>
                   <td data-label="预计分钟" className="cell-minutes">
-                    <input
-                      type="number"
+                    <NumberField
+                      value={t.minutes}
                       min={1}
                       max={600}
-                      value={t.minutes}
-                      onChange={(e) => patch(t.id, { minutes: Math.max(1, Math.round(Number(e.target.value) || 0)) })}
+                      ariaLabel="预计分钟"
+                      onCommit={(v) => patch(t.id, { minutes: v })}
                     />
                   </td>
                   <td data-label="难度" className="cell-diff">
@@ -255,6 +255,18 @@ export function InputScreen({ onStart, busy }: { onStart: (tasks: Task[], settin
               <option value="0">不需要，仅计时</option>
             </select>
           </div>
+
+          <div className="field">
+            <label>难题优先</label>
+            <select
+              value={settings.protectHard === false ? "0" : "1"}
+              onChange={(e) => setSettings({ ...settings, protectHard: e.target.value === "1" })}
+            >
+              <option value="1">难度 4–5 的作业只在注意力 ≥ 0.6 时开始</option>
+              <option value="0">不限制，完全按用时最短排</option>
+            </select>
+            <div className="hint">数学、物理这类作业在疲劳时明显更慢也更容易出错，开启后算法会先插入休息再开始。</div>
+          </div>
         </div>
 
         <details style={{ marginTop: 16 }}>
@@ -316,11 +328,13 @@ export function InputScreen({ onStart, busy }: { onStart: (tasks: Task[], settin
         <p className="small muted">
           所有时间先换算成同一个单位：<b>等效分钟</b>。做作业的真实时长 = 估时 ÷ 当时的效率，效率随注意力下降；
           注意力在难题、长题上衰减更快，休息可以恢复；相似科目或两道高难度任务相接会计入切换损耗，机械性作业可抵消部分损耗。
+          难度还决定「注意力有多要紧」：同样是注意力偏低，数学、物理会明显变慢，也更容易出错返工，抄写默写则几乎不受影响。
           因此「总用时最短」即「作业 + 切换损耗 + 休息」之和最小，也就是实际坐在桌前的时间。
         </p>
         <p className="small muted">
           顺序用 A* 搜索 + 支配剪枝精确求解（默认 12 项内），并和暴力枚举对拍验证；规模太大时退回局部搜索，同时给出
-          「与理论下界的差距」，不会假装最优。每完成一项，程序用你的实际用时反推注意力和估时偏差，再以当前状态重排剩下的部分。
+          「与理论下界的差距」，不会假装最优。开启「难题优先」时，难度 4–5 的作业只允许在注意力 ≥ 0.6 时开始，
+          证明的最优性也在这个约束下成立。每完成一项，程序用你的实际用时反推注意力和估时偏差，再以当前状态重排剩下的部分。
         </p>
         <p className="tiny muted">
           难度标记 <DifficultyDots d={4} /> 中实心点越多表示越吃力；类型影响效率衰减速度，也影响可抵消的损耗。

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyPace, nextAttention, observePace } from "../core/calibrate";
-import { modelFor, productivity, recover } from "../core/model";
+import { attentionSensitivity, modelFor, productivity, recover } from "../core/model";
 import { makeCtx, planForOrder } from "../core/plan";
 import { createSession, remainingTasks, solveParams, summaryOf } from "../core/session";
 import type { ReviewAfterTask, SessionState } from "../core/session";
@@ -222,7 +222,7 @@ export function useSession(): SessionApi {
       const task = s.tasks.find((t) => t.id === s.currentTaskId);
       if (!step || !task) return;
       const wall = Math.max(0.5, s.accumulated / 60000);
-      const pAvg = productivity((step.aStart + step.aEnd) / 2);
+      const pAvg = productivity((step.aStart + step.aEnd) / 2, attentionSensitivity(task.difficulty));
       const obs = observePace(s.calibration, task, wall, pAvg);
       const cal = applyPace(s.calibration, task, obs);
       const aNew = nextAttention(step.aStart, step.aEnd, wall, step.minutes, focus);
